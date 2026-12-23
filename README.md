@@ -1,10 +1,10 @@
 # n8n-nodes-madiad-hub
 
-[MADIAD Hub](https://hub.madiad.com) is a publishing API: one account, one key, one endpoint. You connect a brand's social accounts to a Hub profile once, and from then on a post is a single call.
+An [n8n](https://n8n.io) community node for [MADIAD Hub](https://hub.madiad.com), a publishing API by [MADIAD](https://madiad.com/en/capabilities). Connect a brand's social accounts to a Hub profile once, then publish text, photos or video to them from a workflow with one node.
 
-This is the [n8n](https://n8n.io) node for that API. It talks to `api.madiad.com` and to nothing else.
+The node talks to `api.madiad.com` and to nothing else.
 
-[Installation](#installation) · [Credentials](#credentials) · [Operations](#operations) · [Usage](#usage) · [Resources](#resources)
+[Installation](#installation) · [Credentials](#credentials) · [Operations](#operations) · [Platforms](#platforms) · [Usage](#usage) · [Limits](#what-it-does-not-do) · [Resources](#resources)
 
 ## Installation
 
@@ -34,7 +34,7 @@ Create a **separate key per workflow** so a leaked key can be revoked without br
 | **Publish Video** | Publishes a video from a public HTTPS link |
 | **Get Status** | Reads the outcome of a post, per platform, by request ID or job ID |
 | **Retry** | Re-sends only the platforms a post failed on, reusing the media already stored |
-| **Unpublish** | Deletes a live post from Facebook, Google Business, LinkedIn, Pinterest, X or YouTube |
+| **Unpublish** | Deletes a live post from Facebook, Google Business, LinkedIn, Pinterest, X or YouTube. On X and LinkedIn the output reads `removal: "unverified"`: check that the post is gone |
 
 Options that only apply to one platform appear only once that platform is selected, so the form stays short and the required ones are visible when they matter.
 
@@ -43,7 +43,7 @@ Options that only apply to one platform appear only once that platform is select
 - **Scheduled At** / **Timezone** — publish at a future time instead of immediately.
 - **Add to Queue** — publish at the profile's next free queue slot.
 - **Idempotency Key** — makes a retry safe. A repeat of the same key returns the original result instead of publishing twice. Use a value that is unique per intended post and constant across retries of that post — never a row number or `$itemIndex`, both of which get reused and would silently suppress a later post.
-- **Facebook Page ID** — needed only when the connected account manages more than one Page.
+- **Facebook Page ID** — for a post published immediately on an account with more than one Page. Leave it empty when a Page is pinned to the profile. Scheduled or queued posts do not carry it: pin the Page in the Hub for those.
 - **Subreddit** / **Reddit Title** — required when posting to Reddit.
 - **Pinterest Board ID** — required when posting to Pinterest.
 
@@ -59,6 +59,14 @@ Options that only apply to one platform appear only once that platform is select
 | --- | --- |
 | **Get** | Returns the plan, the current billing period, and how much of each allowance is left |
 
+## Platforms
+
+| Post type | Platforms |
+| --- | --- |
+| Text | Bluesky, DEV.to, Discord, Facebook, Google Business Profile, Hashnode, Lemmy, LinkedIn, Listmonk, Mastodon, Nostr, Reddit, Slack, Telegram, Threads, Whop, WordPress, X |
+| Photo | Bluesky, Discord, Facebook, Google Business Profile, Instagram, Lemmy, LinkedIn, Mastodon, Pinterest, Reddit, Telegram, Threads, TikTok, WordPress, X |
+| Video | Bluesky, Discord, Facebook, Google Business Profile, Instagram, LinkedIn, Mastodon, Pinterest, Reddit, Telegram, Threads, TikTok, WordPress, X, YouTube |
+
 ## Usage
 
 ### Publish a post
@@ -69,7 +77,7 @@ Options that only apply to one platform appear only once that platform is select
 
 ### Handle the response
 
-Publishing is asynchronous. Most posts, text and photo included, first return `status: "processing"` and a `request_id`; only a post answered on the spot returns `status: "completed"` with a `results` object keyed by platform.
+A publish call answers either with the outcome, a `results` object keyed by platform, or with `status: "processing"` and a `request_id` to check later.
 
 A post can also partially succeed, so branch on the per-platform `success` field rather than on the top-level status alone:
 
@@ -84,7 +92,9 @@ A post can also partially succeed, so branch on the per-platform `success` field
 }
 ```
 
-To wait for an asynchronous post, add a **Wait** node followed by **Post → Get Status** with the `request_id`, and loop until the status is `completed`, `partial` or `failed`. For high-volume workflows, register a webhook in your dashboard instead of polling.
+A channel can also keep a post as a draft (most often TikTok): its result has `success: true` and `draft: true`, with no URL, and the post is not live until the account owner publishes it in the app. Do not retry it.
+
+To wait for an asynchronous post, add a **Wait** node followed by **Post → Get Status** with the `request_id`, and loop while the status is `processing` or `unknown`. A post can also end as `completed`, `partial`, `failed`, `draft` or `canceled`; a post set for a later time reads `scheduled` until it runs. For high-volume workflows, register a webhook in your dashboard instead of polling.
 
 ### Handle errors
 
@@ -94,11 +104,14 @@ Not every failure is worth retrying:
 
 | Status | Meaning | What the workflow should do |
 | --- | --- | --- |
-| `400` | The content or the request is wrong (a per-platform caption or title over that platform's limit, bad URL) | Stop — retrying the same item cannot succeed |
-| `409 platform_not_connected` | The profile has no account connected for that platform | Alert a human |
+| `400` | The content or the request is wrong (a missing field, a bad URL) | Stop — retrying the same item cannot succeed |
+| `400` or `409 platform_not_connected` | The profile has no account connected for that platform | Alert a human |
 | `409 idempotency_in_progress` | An earlier attempt with the same key is still running | Wait a few seconds, retry with the **same** key |
-| `429` | Rate limited | Back off for `Retry-After` seconds |
-| `5xx` | A backend failure | Retry with backoff, always with an **Idempotency Key** |
+| `409 page_not_pinned` | A scheduled or queued Facebook post named a Page, the profile has several and none is pinned | Pin the Page in the Hub, then send again |
+| `429 rate_limited` | Too many calls in a short window | Back off for `Retry-After` seconds |
+| `429 quota_exceeded` | The plan's allowance is used up | Stop and check **Usage → Get** |
+| `502 upstream_timeout` | The answer was lost; the post may have gone out | Do not resend blind: check **Get Status** with the `request_id` |
+| Other `5xx` | A backend failure | Retry with backoff, always with an **Idempotency Key** |
 
 ### Example workflow
 
@@ -106,11 +119,19 @@ A content calendar in Google Sheets, published automatically:
 
 1. **Schedule Trigger** (every 15 minutes) → **Google Sheets**: get rows where `status = ready`.
 2. **MADIAD Hub** → *Post: Publish Photo* — profile from the dropdown, platforms and caption from the row, **Idempotency Key** set to a UUID stored on the row.
-3. **IF** on the response → on success, update the row to `published`; on failure, send an alert.
+3. **IF** on the response → after waiting for the final status, update the row to `published` only when every platform succeeded and none returned `draft: true`; otherwise send an alert.
+
+## What it does not do
+
+- It does not connect social accounts: do that once in the Hub
+- It does not upload binary data from a workflow: photos and video must be public HTTPS links
+- It has one **Caption** for all selected platforms, with no separate per-platform text. A platform may cut a long caption: check the `truncated` list in the response
+- It has no trigger node, and no operations for comments, messages or analytics
+- It cannot delete a post on every platform: **Unpublish** covers only those listed under [Operations](#operations)
 
 ## Compatibility
 
-Requires n8n 1.94.0 or later and Node.js 20.15 or later. The package has no runtime dependencies.
+Requires Node.js 20.15 or later. The package has no runtime dependencies.
 
 ## Resources
 
