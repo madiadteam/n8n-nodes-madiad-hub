@@ -10,6 +10,11 @@ Thank you for helping. You do not need perfect English: short, plain sentences a
 4. Run the checks: `npm ci --ignore-scripts`, then `npm run build`, `npm run lint` and `npm test`.
 5. Open a pull request to `main` and fill in the form.
 
+## Finding something to work on
+
+Look at the open issues, or bring your own idea. An issue with the label `set aside for interns` is kept for
+the interns of MADIAD's program: you are welcome to comment there, but please do not start on it.
+
 ## What gets checked
 
 - **check**: the build, the lint rules and the tests.
