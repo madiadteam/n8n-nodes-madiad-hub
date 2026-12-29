@@ -1,6 +1,6 @@
 # n8n-nodes-madiad-hub
 
-An [n8n](https://n8n.io) community node for [MADIAD Hub](https://hub.madiad.com), a publishing API by [MADIAD](https://madiad.com/en/capabilities). Connect a brand's social accounts to a Hub profile once, then publish text, photos or video to them from a workflow with one node.
+An [n8n](https://n8n.io) community node for [MADIAD Hub](https://hub.madiad.com), a publishing API by [MADIAD](https://madiad.com/en/capabilities). Connect a brand's social accounts to a Hub profile, then publish text, photos or video to them from a workflow with one node.
 
 The node talks to `api.madiad.com` and to nothing else.
 
@@ -42,7 +42,7 @@ Options that only apply to one platform appear only once that platform is select
 
 - **Scheduled At** / **Timezone** — publish at a future time instead of immediately.
 - **Add to Queue** — publish at the profile's next free queue slot.
-- **Idempotency Key** — makes a retry safe. A repeat of the same key returns the original result instead of publishing twice. Use a value that is unique per intended post and constant across retries of that post — never a row number or `$itemIndex`, both of which get reused and would silently suppress a later post.
+- **Idempotency Key** — makes a retry safe. The same key with the same content returns the stored result instead of publishing twice; the same key with different content is refused with 409. Use a value that is unique per intended post and constant across retries of that post — never a row number or `$itemIndex`, both of which get reused, and a later post under a used key is refused.
 - **Facebook Page ID** — for a post published immediately on an account with more than one Page. Leave it empty when a Page is pinned to the profile. Scheduled or queued posts do not carry it: pin the Page in the Hub for those.
 - **Subreddit** / **Reddit Title** — required when posting to Reddit.
 - **Pinterest Board ID** — required when posting to Pinterest.
@@ -123,7 +123,7 @@ A content calendar in Google Sheets, published automatically:
 
 ## What it does not do
 
-- It does not connect social accounts: do that once in the Hub
+- It does not connect social accounts: do that in the Hub, which emails you when one has to be connected again
 - It does not upload binary data from a workflow: photos and video must be public HTTPS links
 - It has one **Caption** for all selected platforms, with no separate per-platform text. A platform may cut a long caption: check the `truncated` list in the response
 - It has no trigger node, and no operations for comments, messages or analytics
@@ -139,6 +139,10 @@ Requires Node.js 20.15 or later. The package has no runtime dependencies.
 - [API authentication](https://docs.madiad.com/authentication)
 - [Using MADIAD Hub from n8n](https://docs.madiad.com/integrations/n8n)
 - [n8n community nodes documentation](https://docs.n8n.io/integrations/#community-nodes)
+
+## Contributing
+
+You can send a change: read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 

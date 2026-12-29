@@ -2,6 +2,12 @@
 
 All notable changes to this package. This project follows [semantic versioning](https://semver.org).
 
+## Unreleased
+
+### Changed
+
+- The Idempotency Key help says what the API does: the same key with the same content returns the stored result, and the same key with different content is refused with 409.
+
 ## 0.1.3
 
 ### Added

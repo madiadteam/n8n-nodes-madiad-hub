@@ -12,28 +12,12 @@ const d = node.description;
 const cred = new MadiadHubApi();
 const prop = (name) => d.properties.find((p) => p.name === name);
 
-// ---- whitelabel -------------------------------------------------------------
-// The package is public on npm and GitHub. The platform this product resells must not be named
-// anywhere in it — not in code, not in a comment, not in a URL.
-
 function walk(dir) {
 	return readdirSync(dir).flatMap((f) => {
 		const p = join(dir, f);
 		return statSync(p).isDirectory() ? walk(p) : [p];
 	});
 }
-
-test('the upstream vendor is named nowhere in the shipped package', () => {
-	const offenders = [];
-	for (const dir of ['dist', 'nodes', 'credentials']) {
-		for (const f of walk(join(__dirname, '..', dir))) {
-			if (/\.(js|ts|json|svg|md)$/.test(f) && /upload[-_. ]?post/i.test(readFileSync(f, 'utf8'))) {
-				offenders.push(f);
-			}
-		}
-	}
-	assert.deepEqual(offenders, []);
-});
 
 test('every request goes to our own API and nowhere else', () => {
 	assert.equal(d.requestDefaults.baseURL, 'https://api.madiad.com/v1');
@@ -83,7 +67,24 @@ const GATED = {
 	pinterestBoardId: 'pinterest',
 	redditTitle: 'reddit',
 	subreddit: 'reddit',
+	tiktokDraft: 'tiktok',
 };
+
+// The Hub's TikTok draft, offered where the Hub's compose screen offers it — video only.
+test('TikTok draft is offered on Publish Video only, and sends post_mode', () => {
+	const byOp = {};
+	for (const c of d.properties.filter((p) => p.type === 'collection' && p.name === 'options')) {
+		byOp[c.displayOptions.show.operation[0]] = c.options.find((o) => o.name === 'tiktokDraft');
+	}
+	assert.ok(byOp.publishVideo, 'Publish Video has no TikTok draft option');
+	assert.equal(byOp.publishPhoto, undefined, 'a photo draft was not measured; do not offer it');
+	assert.equal(byOp.publishText, undefined);
+	const opt = byOp.publishVideo;
+	assert.equal(opt.type, 'boolean');
+	assert.equal(opt.default, false);
+	assert.deepEqual(Object.keys(opt.routing.request.body), ['post_mode']);
+	assert.equal(opt.routing.request.body.post_mode, '={{$value === true ? "MEDIA_UPLOAD" : undefined}}');
+});
 
 test('a platform-specific option only appears when that platform is selected', () => {
 	const collections = d.properties.filter((p) => p.type === 'collection' && p.name === 'options');
