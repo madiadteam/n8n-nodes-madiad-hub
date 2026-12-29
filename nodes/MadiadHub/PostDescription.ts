@@ -57,7 +57,7 @@ function additionalFields(
 		default: '',
 		placeholder: 'e.g. contentRow42',
 		description:
-			'A value that is unique per intended post and constant across retries of that post. A repeat of the same key returns the original result instead of publishing twice. Never use a row number or item index — both get reused and would silently suppress a later post.',
+			'A value that is unique per intended post and constant across retries of that post. The same key with the same content returns the stored result instead of publishing twice; the same key with different content is refused with 409. Never use a row number or item index — both get reused, and a later post under a used key is refused.',
 		routing: { request: { headers: { 'Idempotency-Key': '={{$value}}' } } },
 	});
 
@@ -98,6 +98,23 @@ function additionalFields(
 				routing: { request: { body: { subreddit: '={{$value}}' } } },
 			},
 		);
+	}
+
+	// Video only: a TikTok video draft carries the file, never the caption, and what a PHOTO draft
+	// keeps was not measured (same rule as the Hub's compose screen).
+	if (operation === 'publishVideo' && offers('tiktok')) {
+		options.push({
+			displayName: 'TikTok: Save as Draft',
+			name: 'tiktokDraft',
+			type: 'boolean',
+			default: false,
+			description:
+				'Whether to save the video as a draft in the TikTok app instead of publishing it, e.g. to tag a shop product there. The draft carries no caption: paste it in the app. Needs a TikTok connection with the draft capability; do not combine with a schedule or the queue.',
+			displayOptions: whenSelected('tiktok'),
+			// Only a real `true` asks for a draft (an expression answering the text "false" must not), and
+			// leaving it off sends nothing, so the platform default applies as before.
+			routing: { request: { body: { post_mode: '={{$value === true ? "MEDIA_UPLOAD" : undefined}}' } } },
+		});
 	}
 
 	options.push(
